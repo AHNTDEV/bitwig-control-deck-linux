@@ -33,16 +33,17 @@ It is not a remote-control surface, a preset manager, or a cloud service. It is 
 
 ## Compatibility
 
-**Supported today: macOS only.**
+**Supported today: macOS and Linux.**
 
 | Requirement | Minimum |
 |---|---|
 | macOS | 13 Ventura or newer (Apple silicon and Intel) |
+| Linux | any desktop distribution with a systemd user session (the default on GNOME, KDE, etc.) |
 | Bitwig Studio | 6.x (Controller API 18) |
 | Node.js | 20 or newer |
-| Xcode Command Line Tools | optional — only for the MIDI auto-detect helper and the wrapper app |
+| Xcode Command Line Tools | macOS only, optional — only for the MIDI auto-detect helper and the wrapper app |
 
-The macOS-specific parts are the service autostart (launchd), the MIDI auto-detect helper (CoreMIDI), the wrapper app (WebKit), and the plug-in scanner's folder paths. The core — the controller script, the MCP server, the UDP protocol, and the dashboard — is platform-neutral, because Bitwig's controller API and Node.js both run everywhere. **Linux and Windows are not supported yet**, but the port is well understood and modestly sized; see [PORTING.md](PORTING.md) if you'd like to help.
+The platform-specific parts are the service autostart (launchd on macOS, systemd user units on Linux), the plug-in scanner's folder paths, and — on macOS only — the MIDI auto-detect helper (CoreMIDI) and the wrapper app (WebKit). The core — the controller script, the MCP server, the UDP protocol, and the dashboard — is platform-neutral, because Bitwig's controller API and Node.js both run everywhere. **Windows is not supported yet**, but the port is well understood and modestly sized; see [PORTING.md](PORTING.md) if you'd like to help.
 
 ## The pieces, in plain language
 
@@ -60,17 +61,17 @@ The optional **wrapper app** (`Bitwig Control Deck.app`) is a native window show
 
 Two equivalent paths; both are safe to re-run at any time.
 
-**No coding required:** follow the five-step Quickstart in the [README](README.md#quickstart-no-coding-required) — install Node.js, download and move the folder somewhere permanent, right-click **Install Control Deck.command** → Open, enable the controller in Bitwig, connect your agent.
+**No coding required:** follow the five-step Quickstart in the [README](README.md#quickstart-no-coding-required) — install Node.js, download and move the folder somewhere permanent, run the installer (**Install Control Deck.command** → right-click → Open on macOS; `./install-control-deck.sh` in a terminal on Linux), enable the controller in Bitwig, connect your agent.
 
-**Developers:** `npm run setup` runs the same engine: dependency installs, native and dashboard builds, secret generation, controller install, and launchd agents (written and activated). Flags: `--skip-build`, `--skip-controller`, `--skip-agents`. Granular scripts remain (`build:midi-ports`, `build:macos`, `index:plugins`, dashboard `dev`/`build`/`check`).
+**Developers:** `npm run setup` runs the same engine: dependency installs, native and dashboard builds, secret generation, controller install, and background services (launchd agents on macOS, systemd user units on Linux; written and activated). Flags: `--skip-build`, `--skip-controller`, `--skip-agents`. Granular scripts remain (`build:midi-ports`, `build:macos`, `index:plugins`, dashboard `dev`/`build`/`check`).
 
 Setup guards the common traps: it refuses to run from Downloads/Desktop (services would break when you move the folder), detects a moved checkout and refreshes everything, and ends failed runs with what to fix.
 
 ## Setting up Bitwig
 
-Setup installs the controller script into Bitwig's default controller-script folder (`~/Documents/Bitwig Studio/Controller Scripts/Control Deck/`), so Bitwig can already see it. One of two things happens next:
+Setup installs the controller script into Bitwig's default controller-script folder (`~/Documents/Bitwig Studio/Controller Scripts/Control Deck/` on macOS, `~/Bitwig Studio/Controller Scripts/Control Deck/` on Linux), so Bitwig can already see it. One of two things happens next:
 
-**Auto-detection (when the MIDI helper is running).** The helper publishes virtual MIDI ports named "Control Deck Bridge In/Out". The next time Bitwig starts (or rescans controllers), it recognizes that identity and adds **Control Deck Bridge** on its own — you'll see the "Control Deck Bridge online" popup inside Bitwig. Nothing to do.
+**Auto-detection (macOS only, when the MIDI helper is running).** The helper publishes virtual MIDI ports named "Control Deck Bridge In/Out". The next time Bitwig starts (or rescans controllers), it recognizes that identity and adds **Control Deck Bridge** on its own — you'll see the "Control Deck Bridge online" popup inside Bitwig. Nothing to do. On Linux the helper does not exist, so use the manual add below.
 
 **Manual add (no helper, or auto-detect didn't fire).**
 
@@ -82,7 +83,7 @@ Setup installs the controller script into Bitwig's default controller-script fol
 
 **Verifying and reloading.** The dashboard's Deck page flips to "Bitwig is linked." the moment the bridge is up — that's the quickest end-to-end check. After re-running setup (which re-stamps the secret into the controller script), make Bitwig reload it: restart Bitwig, or toggle the controller's power button off and on in Settings → Controllers.
 
-**If the controller isn't listed at all**, Bitwig is probably looking in a non-default location: Settings → **Locations** → "My Controller Scripts" should point at `~/Documents/Bitwig Studio/Controller Scripts` (the default). If you've customized it, either restore the default or copy the `Control Deck` folder into your custom location — but always the setup-installed copy, never the repo file, which has no secret stamped in.
+**If the controller isn't listed at all**, Bitwig is probably looking in a non-default location: Settings → **Locations** → "My Controller Scripts" should point at `~/Documents/Bitwig Studio/Controller Scripts` on macOS or `~/Bitwig Studio/Controller Scripts` on Linux (the defaults). If you've customized it, either restore the default or copy the `Control Deck` folder into your custom location — but always the setup-installed copy, never the repo file, which has no secret stamped in.
 
 ## Everyday use
 
@@ -241,9 +242,10 @@ All 35 tools follow the same contract: **exact targets** (mutations require both
 | Per-install secret | `<install>/data/bridge-token` |
 | Plug-in inventory | `<install>/data/plugin-index.json` |
 | MCP request log | `<install>/logs/control-deck.jsonl` |
-| Controller script (installed copy) | `~/Documents/Bitwig Studio/Controller Scripts/Control Deck/` |
-| Launch agents | `~/Library/LaunchAgents/com.controldeck.{midi-ports,api,dashboard}.plist` |
-| Service logs | `/tmp/com.controldeck.*.log` and `.error.log` |
+| Controller script (installed copy) | `~/Documents/Bitwig Studio/Controller Scripts/Control Deck/` (macOS) · `~/Bitwig Studio/Controller Scripts/Control Deck/` (Linux) |
+| Background services | `~/Library/LaunchAgents/com.controldeck.{midi-ports,api,dashboard}.plist` (macOS) · `~/.config/systemd/user/com.controldeck.{api,dashboard}.service` (Linux) |
+| Service logs | `/tmp/com.controldeck.*.log` (macOS) · `journalctl --user -u com.controldeck.*` (Linux) |
+| Plug-in scan folders | `/Library/Audio/Plug-Ins/…` + `~/Library/Audio/Plug-Ins/…` (macOS) · `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3`, `~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap`, `~/.vst`, `/usr/lib/vst`, `/usr/local/lib/vst` (Linux) |
 | Wrapper app (optional) | built to `<install>/build/`, typically copied to `/Applications` |
 
 Ports (all loopback-only): `50701/udp` bridge, `50702/tcp` status API, `50703/tcp` dashboard.
@@ -256,7 +258,7 @@ Ports (all loopback-only): `50701/udp` bridge, `50702/tcp` status API, `50703/tc
 
 **The controller refuses to start and mentions a missing token.** The repo copy of the controller was installed by hand instead of through setup, so the secret placeholder was never stamped. Run setup; never copy `controller/ControlDeck.control.js` into Bitwig manually.
 
-**Dashboard won't load.** Check the services: `launchctl print gui/$(id -u)/com.controldeck.dashboard` (and `.api`). Logs live in `/tmp/com.controldeck.*.error.log`. `launchctl kickstart -k gui/$(id -u)/<label>` restarts one. Re-running setup fixes most states.
+**Dashboard won't load.** Check the services: on macOS `launchctl print gui/$(id -u)/com.controldeck.dashboard` (and `.api`), logs in `/tmp/com.controldeck.*.error.log`, restart one with `launchctl kickstart -k gui/$(id -u)/<label>`; on Linux `systemctl --user status com.controldeck.dashboard` (and `.api`), logs via `journalctl --user -u com.controldeck.dashboard -e`, restart one with `systemctl --user restart com.controldeck.<label>`. Re-running setup fixes most states.
 
 **Everything broke after moving or renaming the folder.** Expected — services pin absolute paths. Run setup from the new location (it detects the move and refreshes), and re-register the MCP server in your agent since its path changed too.
 
@@ -264,13 +266,13 @@ Ports (all loopback-only): `50701/udp` bridge, `50702/tcp` status API, `50703/tc
 
 **Everything broke after upgrading Node.** The launch agents pin the Node binary that ran setup. Re-run setup with the new Node and they're re-pinned.
 
-**"MIDI helper skipped" during setup.** Apple's command line tools are missing. Run `xcode-select --install`, accept the popup, run setup again. Or skip it forever and add the controller in Bitwig manually — the helper is only for auto-detection.
+**"MIDI helper skipped" during setup.** On macOS, Apple's command line tools are missing: run `xcode-select --install`, accept the popup, run setup again. On Linux the helper is macOS-only by design — just add the controller manually in Bitwig. Either way the helper is only for auto-detection.
 
 **Save to Library opened, but nothing was saved.** Bitwig's API can open the dialog but can't type into it, so `bitwig_save_device_preset` leaves the dialog open for you to name and save. With `confirm: true` it presses Enter to accept the prefilled name, and only when the same device is still selected. Compare `presetNameBefore` and `presetNameAfter` in the reply, then check the Library.
 
 **The selected track flickers while a tool runs.** Device, sample and clip tools work through Bitwig's selection, so they select their track for a moment. When the tool finishes, Control Deck selects your track again, and your device too when the tool worked on that same track. Selection is left alone when your track moved or was deleted, and when you had the master, an effect track or a track past the first 128 selected. `bitwig_create_track` still leaves the new track selected.
 
-**macOS refuses to open the installer.** Downloaded, non-notarized scripts need a one-time right-click → **Open**. Everything after that first launch is normal.
+**macOS refuses to open the installer.** Downloaded, non-notarized scripts need a one-time right-click → **Open**. Everything after that first launch is normal. On Linux, if the shell says "permission denied", run `chmod +x install-control-deck.sh` once, then `./install-control-deck.sh`.
 
 **Plug-in list is empty or stale.** Use the reindex button on the deck, or `npm run index:plugins`.
 
@@ -282,6 +284,8 @@ Ports (all loopback-only): `50701/udp` bridge, `50702/tcp` status API, `50703/tc
 
 ## Uninstalling
 
+On macOS:
+
 ```sh
 launchctl bootout gui/$(id -u)/com.controldeck.midi-ports
 launchctl bootout gui/$(id -u)/com.controldeck.api
@@ -290,7 +294,16 @@ rm ~/Library/LaunchAgents/com.controldeck.*.plist
 rm -rf ~/Documents/"Bitwig Studio"/"Controller Scripts"/"Control Deck"
 ```
 
-Then delete the install folder, remove the wrapper app from `/Applications` if you copied it there, and remove the server from your agent (for Claude Code: `claude mcp remove bitwig`). Control Deck writes nowhere else.
+On Linux:
+
+```sh
+systemctl --user disable --now com.controldeck.api com.controldeck.dashboard
+rm ~/.config/systemd/user/com.controldeck.*.service
+systemctl --user daemon-reload
+rm -rf ~/"Bitwig Studio"/"Controller Scripts"/"Control Deck"
+```
+
+Then delete the install folder, remove the wrapper app from `/Applications` if you copied it there (macOS only), and remove the server from your agent (for Claude Code: `claude mcp remove bitwig`). Control Deck writes nowhere else.
 
 ## Security model
 
@@ -315,4 +328,4 @@ No, by design. Only the Devices browsing session is used, so what gets inserted 
 No, no, and no.
 
 **Linux? Windows?**
-Not yet — see [Compatibility](#compatibility) and [PORTING.md](PORTING.md). The core is portable; contributions welcome.
+Linux works — see [Compatibility](#compatibility). Windows is not supported yet; see [PORTING.md](PORTING.md). The core is portable; contributions welcome.

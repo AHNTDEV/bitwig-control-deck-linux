@@ -1,21 +1,38 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, extname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-export const DEFAULT_PLUGIN_ROOTS = [
-  { path: "/Library/Audio/Plug-Ins/VST", format: "VST2", location: "System" },
-  { path: "/Library/Audio/Plug-Ins/VST3", format: "VST3", location: "System" },
-  { path: "/Library/Audio/Plug-Ins/Components", format: "AU", location: "System" },
-  { path: "/Library/Audio/Plug-Ins/CLAP", format: "CLAP", location: "System" },
-  { path: join(process.env.HOME || "", "Library/Audio/Plug-Ins/VST"), format: "VST2", location: "User" },
-  { path: join(process.env.HOME || "", "Library/Audio/Plug-Ins/VST3"), format: "VST3", location: "User" },
-  { path: join(process.env.HOME || "", "Library/Audio/Plug-Ins/Components"), format: "AU", location: "User" },
-  { path: join(process.env.HOME || "", "Library/Audio/Plug-Ins/CLAP"), format: "CLAP", location: "User" }
-];
+export function pluginRootsForPlatform(platform = process.platform, home = process.env.HOME || "") {
+  if (platform === "darwin") {
+    return [
+      { path: "/Library/Audio/Plug-Ins/VST", format: "VST2", location: "System" },
+      { path: "/Library/Audio/Plug-Ins/VST3", format: "VST3", location: "System" },
+      { path: "/Library/Audio/Plug-Ins/Components", format: "AU", location: "System" },
+      { path: "/Library/Audio/Plug-Ins/CLAP", format: "CLAP", location: "System" },
+      { path: join(home, "Library/Audio/Plug-Ins/VST"), format: "VST2", location: "User" },
+      { path: join(home, "Library/Audio/Plug-Ins/VST3"), format: "VST3", location: "User" },
+      { path: join(home, "Library/Audio/Plug-Ins/Components"), format: "AU", location: "User" },
+      { path: join(home, "Library/Audio/Plug-Ins/CLAP"), format: "CLAP", location: "User" }
+    ];
+  }
+  return [
+    { path: join(home, ".vst3"), format: "VST3", location: "User" },
+    { path: "/usr/lib/vst3", format: "VST3", location: "System" },
+    { path: "/usr/local/lib/vst3", format: "VST3", location: "System" },
+    { path: join(home, ".clap"), format: "CLAP", location: "User" },
+    { path: "/usr/lib/clap", format: "CLAP", location: "System" },
+    { path: "/usr/local/lib/clap", format: "CLAP", location: "System" },
+    { path: join(home, ".vst"), format: "VST2", location: "User" },
+    { path: "/usr/lib/vst", format: "VST2", location: "System" },
+    { path: "/usr/local/lib/vst", format: "VST2", location: "System" }
+  ];
+}
+
+export const DEFAULT_PLUGIN_ROOTS = pluginRootsForPlatform();
 
 export const DEFAULT_PLUGIN_INDEX = new URL("../data/plugin-index.json", import.meta.url);
 
@@ -23,7 +40,9 @@ const EXTENSIONS = new Map([
   [".vst", "VST2"],
   [".vst3", "VST3"],
   [".component", "AU"],
-  [".clap", "CLAP"]
+  [".clap", "CLAP"],
+  // Linux ships VST2 plug-ins as plain shared objects inside the VST2 folders.
+  ...(process.platform === "linux" ? [[".so", "VST2"]] : [])
 ]);
 
 function cleanBundleName(value) {
@@ -48,6 +67,15 @@ function manufacturerFromIdentifier(identifier) {
 }
 
 async function bundleMetadata(pluginPath) {
+  // Bundle Info.plist metadata exists on macOS only; on Linux the file or
+  // bundle name is the best available identity.
+  if (process.platform !== "darwin") {
+    return {
+      name: cleanBundleName(basename(pluginPath)),
+      manufacturer: "Unknown",
+      version: ""
+    };
+  }
   const plist = join(pluginPath, "Contents", "Info.plist");
   try {
     const { stdout } = await execFileAsync("/usr/bin/plutil", ["-convert", "json", "-o", "-", plist], {
@@ -89,7 +117,7 @@ async function findPluginBundles(root) {
       const detectedFormat = EXTENSIONS.get(extname(entry.name).toLowerCase());
       if (detectedFormat) {
         found.push({ path: fullPath, format: detectedFormat || root.format, location: root.location });
-      } else if (entry.isDirectory() && dirname(fullPath).split("/").length - root.path.split("/").length < 3) {
+      } else if (entry.isDirectory() && relative(root.path, fullPath).split(sep).length <= 3) {
         queue.push(fullPath);
       }
     }
