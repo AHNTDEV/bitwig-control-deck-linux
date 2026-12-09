@@ -59,7 +59,7 @@ Full documentation — component descriptions, Bitwig setup, the complete MCP to
 
 1. **Install Node.js** — download the LTS version from [nodejs.org](https://nodejs.org) and run its installer with the default options. (Control Deck runs on it; you never have to touch it again.)
 2. **Download Control Deck** — use GitHub's green **Code → Download ZIP** button, unzip it, and move the folder somewhere permanent, like your home folder. Don't leave it in Downloads — the installer pins services to the folder's location and will ask you to move it.
-3. **Run the installer** — on macOS, right-click `Install Control Deck.command` and choose **Open** (macOS requires the right-click the first time for downloaded files); on Linux, open a terminal in the folder and run `./install-control-deck.sh`. It installs everything, starts the background services, and opens the connection guide when it's done. It's safe to run again at any time.
+3. **Run the installer** — on macOS, right-click `Install Control Deck.command` and choose **Open** (macOS requires the right-click the first time for downloaded files); on Linux, open a terminal in the folder and run `./install-control-deck.sh` (step-by-step guide: [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md)). It installs everything, starts the background services, and opens the connection guide when it's done. It's safe to run again at any time.
 4. **Enable the controller in Bitwig** — Settings → Controllers → confirm "Control Deck Bridge" is listed and enabled.
 5. **Connect your SI agent** — the guide that opened ([http://127.0.0.1:50703/connect](http://127.0.0.1:50703/connect)) has copy-paste instructions for every client.
 

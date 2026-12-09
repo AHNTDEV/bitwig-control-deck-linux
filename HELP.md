@@ -61,7 +61,7 @@ The optional **wrapper app** (`Bitwig Control Deck.app`) is a native window show
 
 Two equivalent paths; both are safe to re-run at any time.
 
-**No coding required:** follow the five-step Quickstart in the [README](README.md#quickstart-no-coding-required) — install Node.js, download and move the folder somewhere permanent, run the installer (**Install Control Deck.command** → right-click → Open on macOS; `./install-control-deck.sh` in a terminal on Linux), enable the controller in Bitwig, connect your agent.
+**No coding required:** follow the five-step Quickstart in the [README](README.md#quickstart-no-coding-required) — install Node.js, download and move the folder somewhere permanent, run the installer (**Install Control Deck.command** → right-click → Open on macOS; `./install-control-deck.sh` in a terminal on Linux, see the dedicated [Linux installation guide](docs/INSTALL-LINUX.md)), enable the controller in Bitwig, connect your agent.
 
 **Developers:** `npm run setup` runs the same engine: dependency installs, native and dashboard builds, secret generation, controller install, and background services (launchd agents on macOS, systemd user units on Linux; written and activated). Flags: `--skip-build`, `--skip-controller`, `--skip-agents`. Granular scripts remain (`build:midi-ports`, `build:macos`, `index:plugins`, dashboard `dev`/`build`/`check`).
 
