@@ -7,8 +7,9 @@
 //   npm run setup -- --skip-controller
 //   npm run setup -- --skip-agents    do not write or activate launch agents
 //
-// The double-click installer (`Install Control Deck.command`) runs this same
-// script, so keep every message understandable without a coding background.
+// The double-click installers (`Install Control Deck.command` on macOS,
+// `install-control-deck.sh` on Linux) run this same script, so keep every
+// message understandable without a coding background.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -23,12 +24,18 @@ const args = new Set(process.argv.slice(2));
 const home = homedir();
 const skipBuild = args.has("--skip-build");
 
+const isDarwin = process.platform === "darwin";
 const tokenFile = path.join(root, "data", "bridge-token");
 const installPathFile = path.join(root, "data", "install-path");
 const controllerSource = path.join(root, "controller", "ControlDeck.control.js");
-const controllerTargetDirectory = path.join(home, "Documents", "Bitwig Studio", "Controller Scripts", "Control Deck");
+const controllerScriptsBase = isDarwin
+  ? path.join(home, "Documents", "Bitwig Studio", "Controller Scripts")
+  : path.join(home, "Bitwig Studio", "Controller Scripts");
+const controllerTargetDirectory = path.join(controllerScriptsBase, "Control Deck");
 const controllerTarget = path.join(controllerTargetDirectory, "ControlDeck.control.js");
-const agentsDirectory = path.join(home, "Library", "LaunchAgents");
+const agentsDirectory = isDarwin
+  ? path.join(home, "Library", "LaunchAgents")
+  : path.join(home, ".config", "systemd", "user");
 const midiPortsBinary = path.join(root, "bin", "control-deck-midi-ports");
 const nodePath = process.execPath;
 
@@ -90,20 +97,25 @@ if (!skipBuild) {
     console.log(rootInstall.stderr || rootInstall.stdout);
   }
 
-  const clangCheck = run("xcode-select", ["-p"], { quiet: true });
-  if (clangCheck.status !== 0) {
-    warn("Apple's command line tools are missing, so the MIDI helper was skipped.");
-    warn("Fix: run `xcode-select --install`, accept the popup, then run setup again.");
+  if (!isDarwin) {
+    warn("The MIDI auto-detect helper is macOS-only, so it was skipped.");
+    warn("No problem: add the controller manually once in Bitwig (Settings \u2192 Controllers) \u2014 the bridge itself uses local UDP.");
   } else {
-    const clang = run("clang", [
-      "-O2", "-framework", "CoreFoundation", "-framework", "CoreMIDI",
-      path.join(root, "native", "control_deck_midi_ports.c"),
-      "-o", midiPortsBinary,
-    ], { quiet: true });
-    if (clang.status === 0) ok("MIDI helper built");
-    else {
-      fail("Could not build the MIDI helper");
-      console.log(clang.stderr || clang.stdout);
+    const clangCheck = run("xcode-select", ["-p"], { quiet: true });
+    if (clangCheck.status !== 0) {
+      warn("Apple's command line tools are missing, so the MIDI helper was skipped.");
+      warn("Fix: run `xcode-select --install`, accept the popup, then run setup again.");
+    } else {
+      const clang = run("clang", [
+        "-O2", "-framework", "CoreFoundation", "-framework", "CoreMIDI",
+        path.join(root, "native", "control_deck_midi_ports.c"),
+        "-o", midiPortsBinary,
+      ], { quiet: true });
+      if (clang.status === 0) ok("MIDI helper built");
+      else {
+        fail("Could not build the MIDI helper");
+        console.log(clang.stderr || clang.stdout);
+      }
     }
   }
 
@@ -147,7 +159,7 @@ if (!args.has("--skip-controller")) {
   }
 }
 
-// ------------------------------------------------------------ launch agents
+// --------------------------------------------------- background services
 function plist(label, programArguments, { workingDirectory } = {}) {
   const argumentStrings = programArguments.map(value => `    <string>${value}</string>`).join("\n");
   const workingDirectoryEntry = workingDirectory
@@ -178,9 +190,27 @@ ${workingDirectoryEntry}  <key>RunAtLoad</key>
 `;
 }
 
-if (!args.has("--skip-agents")) {
-  heading("Background services");
-  const agents = [
+function systemdUnit(label, programArguments, { workingDirectory } = {}) {
+  const execStart = programArguments.map(value => `"${value.replace(/"/g, '\\"')}"`).join(" ");
+  const workingDirectoryEntry = workingDirectory
+    ? `WorkingDirectory=${workingDirectory}\n`
+    : "";
+  return `[Unit]
+Description=Bitwig Control Deck ${label}
+
+[Service]
+Type=simple
+${workingDirectoryEntry}ExecStart=${execStart}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+`;
+}
+
+function backgroundServices() {
+  return [
     {
       label: "com.controldeck.midi-ports",
       available: existsSync(midiPortsBinary),
@@ -207,35 +237,71 @@ if (!args.has("--skip-agents")) {
       workingDirectory: path.join(root, "dashboard"),
     },
   ];
+}
 
+async function activateLaunchdAgents(services) {
   await mkdir(agentsDirectory, { recursive: true });
   const uid = process.getuid();
-  for (const agent of agents) {
-    if (!agent.available) {
-      warn(`Skipped ${agent.label} (${agent.hint}).`);
+  for (const service of services) {
+    if (!service.available) {
+      warn(`Skipped ${service.label} (${service.hint}).`);
       continue;
     }
-    const target = path.join(agentsDirectory, `${agent.label}.plist`);
-    await writeFile(target, plist(agent.label, agent.programArguments, agent));
+    const target = path.join(agentsDirectory, `${service.label}.plist`);
+    await writeFile(target, plist(service.label, service.programArguments, service));
     // Re-running setup must restart services cleanly. bootout is asynchronous —
     // the label lingers until the process exits — so wait for it to disappear
     // and give bootstrap a few attempts before declaring failure.
-    run("launchctl", ["bootout", `gui/${uid}/${agent.label}`], { quiet: true });
+    run("launchctl", ["bootout", `gui/${uid}/${service.label}`], { quiet: true });
     let bootstrap = null;
     for (let attempt = 0; attempt < 12; attempt++) {
-      const lingering = run("launchctl", ["print", `gui/${uid}/${agent.label}`], { quiet: true });
+      const lingering = run("launchctl", ["print", `gui/${uid}/${service.label}`], { quiet: true });
       if (lingering.status !== 0) {
         bootstrap = run("launchctl", ["bootstrap", `gui/${uid}`, target], { quiet: true });
         if (bootstrap.status === 0) break;
       }
       await new Promise(resolve => setTimeout(resolve, 500));
     }
-    if (bootstrap?.status === 0) ok(`${agent.label} is running (starts automatically at login)`);
+    if (bootstrap?.status === 0) ok(`${service.label} is running (starts automatically at login)`);
     else {
-      fail(`Could not start ${agent.label}`);
+      fail(`Could not start ${service.label}`);
       if (bootstrap) console.log(bootstrap.stderr || bootstrap.stdout);
     }
   }
+}
+
+async function activateSystemdUnits(services) {
+  await mkdir(agentsDirectory, { recursive: true });
+  const daemonReload = run("systemctl", ["--user", "daemon-reload"], { quiet: true });
+  for (const service of services) {
+    if (!service.available) {
+      warn(`Skipped ${service.label} (${service.hint}).`);
+      continue;
+    }
+    const target = path.join(agentsDirectory, `${service.label}.service`);
+    await writeFile(target, systemdUnit(service.label, service.programArguments, service));
+    // Re-running setup rewrites the units, so reload, enable for autostart,
+    // and restart to pick up changes (restart also starts stopped units).
+    if (daemonReload.status !== 0) run("systemctl", ["--user", "daemon-reload"], { quiet: true });
+    run("systemctl", ["--user", "enable", `${service.label}.service`], { quiet: true });
+    const restart = run("systemctl", ["--user", "restart", `${service.label}.service`], { quiet: true });
+    const active = run("systemctl", ["--user", "is-active", `${service.label}.service`], { quiet: true });
+    if (restart.status === 0 && String(active.stdout || "").trim() === "active") {
+      ok(`${service.label} is running (starts automatically at login)`);
+    } else {
+      fail(`Could not start ${service.label}`);
+      if (restart.status !== 0 && (restart.stderr || restart.stdout)) console.log(restart.stderr || restart.stdout);
+      console.log(`  Check with: systemctl --user status ${service.label}.service`);
+    }
+  }
+  run("systemctl", ["--user", "daemon-reload"], { quiet: true });
+}
+
+if (!args.has("--skip-agents")) {
+  heading("Background services");
+  const services = backgroundServices();
+  if (isDarwin) await activateLaunchdAgents(services);
+  else await activateSystemdUnits(services);
 }
 
 await writeFile(installPathFile, `${root}\n`);

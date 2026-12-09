@@ -16,3 +16,4 @@ dashboard/node_modules/
 dashboard/.next/
 dashboard/next-env.d.ts
 dashboard/tsconfig.tsbuildinfo
+.vibe-tmp/
